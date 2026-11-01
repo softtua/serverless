@@ -361,8 +361,6 @@ class PostprocessWorker:
             raise
 
     def _is_output_path(self, file_path: str) -> bool:
-        if file_path.startswith("/opt/ComfyUI/output"):
-            return True
         try:
             resolved = os.path.realpath(file_path)
             return any(resolved.startswith(os.path.realpath(root) + os.sep)
