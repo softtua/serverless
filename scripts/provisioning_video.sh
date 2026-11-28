@@ -42,6 +42,8 @@ NODES=(
     "https://github.com/ethanfel/ComfyUI-MiniMaxH3-Contex-Loop"
     "https://github.com/matlowai/ComfyUI-MAINodes"
     "https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler"
+    # pi-H3 Fast (Load LakonLab Adapter / pi-Flow Scheduler / DWD Decode); needs ComfyUI >= 0.45, pinned below.
+    "https://github.com/Lakonik/ComfyUI-piFlow"
 )
 
 # Model declarations: "URL|OUTPUT_PATH"
@@ -111,6 +113,22 @@ install_custom_nodes() {
     rm -rf "${WORKSPACE_DIR}/ComfyUI/custom_nodes/ComfyUI-Manager"
 }
 
+# ComfyUI core pin (same as GPUHub VIDEO2 + VastAI VIDEO1 since 2026-11-28): v0.46.0 a277b5bf (was 0.39.0
+# 8010b48d) and ComfyUI-piFlow 4355cc4. torch/torchvision/torchaudio/triton/numpy stay as installed (constraints).
+COMFYUI_CORE_REF="a277b5bf213e8a44fa34817b7770b54f86ef4cea"
+COMFYUI_PIFLOW_REF="4355cc47944e3dbfb175d5f4be3f5af0cfdc08f1"
+pin_comfyui_core() {
+    local comfy="${WORKSPACE_DIR}/ComfyUI" pins
+    git -C "$comfy" fetch -q --tags origin
+    git -C "$comfy" checkout -q "$COMFYUI_CORE_REF"
+    pins=$(mktemp)
+    pip freeze 2>/dev/null | grep -iE '^(torch|torchvision|torchaudio|triton|numpy|sageattention)==' > "$pins" || true
+    PIP_CONSTRAINT="$pins" pip install --no-cache-dir -q -r "$comfy/requirements.txt"
+    rm -f "$pins"
+    [[ -d "$comfy/custom_nodes/ComfyUI-piFlow/.git" ]] && git -C "$comfy/custom_nodes/ComfyUI-piFlow" checkout -q "$COMFYUI_PIFLOW_REF"
+    grep __version__ "$comfy/comfyui_version.py"
+}
+
 patch_comfyui_ffmpeg_watermark() {
     local node_file="${WORKSPACE_DIR}/ComfyUI/custom_nodes/ComfyUI-FFmpeg/nodes/addImgWatermark.py"
 
@@ -172,6 +190,7 @@ main() {
     pids=()
 
     install_custom_nodes
+    pin_comfyui_core
     patch_comfyui_ffmpeg_watermark
 
     # Download all models in parallel
