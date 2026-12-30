@@ -48,7 +48,6 @@ class PreprocessWorker:
                     logger.info(f"PreprocessWorker {self.worker_id} skipping cancelled job: {request_id} - jumping to postprocess")
                     # Don't acquire lock for cancelled jobs
                     await self.postprocess_queue.put(request_id)
-                    self.preprocess_queue.task_done()
                     continue
                 
                 # Get and initialize the workflow modifier
@@ -65,8 +64,10 @@ class PreprocessWorker:
                 await self.request_store.set(request_id, request)
                 
                 # Update result status to show preprocessing is complete
-                result.status = "processing"
-                result.message = "Preprocessing complete. Waiting for generation slot..."
+                # Cancelled meanwhile: keep that, the generation worker then skips the job
+                if result.status != "cancelled":
+                    result.status = "processing"
+                    result.message = "Preprocessing complete. Waiting for generation slot..."
                 await self.response_store.set(request_id, result)
 
                 # Acquire generation lock to ensure only one request is processed by ComfyUI at a time
@@ -76,8 +77,9 @@ class PreprocessWorker:
 
                 # Mark that this request holds the generation lock
                 result._holds_generation_lock = True
-                result.status = "processing"
-                result.message = "Preprocessing complete. Queued for generation."
+                if result.status != "cancelled":
+                    result.status = "processing"
+                    result.message = "Preprocessing complete. Queued for generation."
                 await self.response_store.set(request_id, result)
                 
                 # Send for ComfyUI generation

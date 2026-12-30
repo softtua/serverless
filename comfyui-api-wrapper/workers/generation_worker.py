@@ -58,7 +58,6 @@ class GenerationWorker:
                 if result and getattr(result, 'status', '') == 'cancelled':
                     logger.info(f"PreprocessWorker {self.worker_id} skipping cancelled job: {request_id} - jumping to postprocess")
                     await self.postprocess_queue.put(request_id)
-                    self.generation_queue.task_done()
                     continue
 
                 # Acquire GPU — waits if LLM inference is active (through our own API)
@@ -68,13 +67,20 @@ class GenerationWorker:
                     # has priority, so force-evict any resident model.
                     await self._ensure_ollama_idle()
 
+                    # Cancelled while it waited for the GPU
+                    if await self._check_if_cancelled(request_id):
+                        logger.info(f"GenerationWorker {self.worker_id} skipping cancelled job: {request_id}")
+                        await self.postprocess_queue.put(request_id)
+                        continue
+
                     # Submit workflow to ComfyUI
                     comfyui_job_id = await self.post_workflow(request)
                     logger.info(f"Submitted job {request_id} to ComfyUI as {comfyui_job_id}")
                     
                     # Update status to show generation started
-                    result.status = "generating"
-                    result.message = f"Generation started (ComfyUI job: {comfyui_job_id})"
+                    if result.status != "cancelled":
+                        result.status = "generating"
+                        result.message = f"Generation started (ComfyUI job: {comfyui_job_id})"
                     await self.response_store.set(request_id, result)
 
                     # Check if job is already complete (cached result)
